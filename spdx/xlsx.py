@@ -32,8 +32,8 @@ def _generateBuildErrorsSheet(wb, buildErrors, sp):
     # adjust column widths
     ws.column_dimensions['A'].width = 30
     ws.column_dimensions['B'].width = 20
-    ws.column_dimensions['C'].width = 60
-    ws.column_dimensions['D'].width = 80
+    ws.column_dimensions['C'].width = 100
+    ws.column_dimensions['D'].width = 160
 
     # create font styles
     fontBold = openpyxl.styles.Font(size=16, bold=True)
@@ -50,7 +50,7 @@ def _generateBuildErrorsSheet(wb, buildErrors, sp):
 
     for error in buildErrors["errors"]:
         repository, _, file = error["file"].partition("/")
-        errorMsg = (error["error"][:197] + "...") if len(error["error"]) > 200 else error["error"]
+        errorMsg = (error["error"][:397] + "...") if len(error["error"]) > 400 else error["error"]
         ws.append([repository, error["ecosystem"], file, errorMsg])
         if sp._github_org:
             # Add hyperlinks
@@ -66,6 +66,11 @@ def _generateBuildErrorsSheet(wb, buildErrors, sp):
             else:
                 fileCell.hyperlink = f"https://github.com/{sp._github_org}/{repository}/blob/HEAD/{file}"
             fileCell.style = "Hyperlink"
+            # word wrap
+            for column in (1, 2, 3, 4):
+                ws.cell(row=ws.max_row, column=column).alignment = openpyxl.styles.Alignment(
+                    wrap_text=True, vertical="top"
+                )
 
 
 def _generateExtractedLicenseSheet(wb, spdxDocument):
