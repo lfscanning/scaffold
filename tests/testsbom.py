@@ -92,6 +92,7 @@ class TestSbom(unittest.TestCase):
         self.tools_java_env_set = 'TOOLS_JAVA_PATH' in os.environ
         if not self.tools_java_env_set:
             os.environ['TOOLS_JAVA_PATH'] = '~/tools-java.jar' # default
+        self.gradle_jdks = [str(d.resolve()) for d in Path(GRADLE_JDKS).iterdir() if d.is_dir() and d.name.startswith("jdk-")]
 
     def _cleanGitClone(self, repo):
         if len(os.listdir(repo)) > 1:
@@ -150,6 +151,8 @@ class TestSbom(unittest.TestCase):
         cfg._web_server = "lfscanning.org"
         cfg._web_server_use_scp = False
         cfg._web_reports_path = os.path.join(self.temp_dir.name, 'outputreports')
+        cfg._gradle_exec_path = GRADLE_EXEC_PATH
+        cfg._gradle_jdks = self.gradle_jdks
         prj = cfg._projects[TEST_PROJECT_NAME]
         prj._name = TEST_PROJECT_NAME
         sp = prj._subprojects[TEST_SUBPROJECT_NAME]
@@ -190,6 +193,8 @@ class TestSbom(unittest.TestCase):
         cfg._web_server = "lfscanning.org"
         cfg._web_server_use_scp = False
         cfg._web_reports_path = os.path.join(self.temp_dir.name, 'outputreports')
+        cfg._gradle_exec_path = GRADLE_EXEC_PATH
+        cfg._gradle_jdks = self.gradle_jdks
         prj = cfg._projects[TEST_PROJECT_NAME]
         prj._name = TEST_PROJECT_NAME
         sp = prj._subprojects[TEST_SUBPROJECT_NAME]
@@ -248,6 +253,8 @@ class TestSbom(unittest.TestCase):
         cfg._web_server = "lfscanning.org"
         cfg._web_server_use_scp = False
         cfg._web_reports_path = os.path.join(self.temp_dir.name, 'outputreports')
+        cfg._gradle_exec_path = GRADLE_EXEC_PATH
+        cfg._gradle_jdks = self.gradle_jdks
         prj = cfg._projects[TEST_PROJECT_NAME]
         prj._name = TEST_PROJECT_NAME
         sp = prj._subprojects[TEST_SUBPROJECT_NAME]
@@ -385,6 +392,8 @@ class TestSbom(unittest.TestCase):
         cfg._web_server = "lfscanning.org"
         cfg._web_server_use_scp = False
         cfg._web_reports_path = os.path.join(self.temp_dir.name, 'outputreports')
+        cfg._gradle_exec_path = GRADLE_EXEC_PATH
+        cfg._gradle_jdks = self.gradle_jdks
         prj = cfg._projects[TEST_PROJECT_NAME]
         prj._name = TEST_PROJECT_NAME
         sp = prj._subprojects[TEST_SUBPROJECT_NAME]

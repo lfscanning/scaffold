@@ -5,8 +5,11 @@ import unittest
 import os
 import tempfile
 import shutil
+import copy
 
 from spdx_python_model.bindings.v3_0_1 import SHACLObjectSet, JSONLDDeserializer
+
+from datatypes import Subproject
 
 import spdx.spdxutil
 import spdx.spdxutil as spdxutil
@@ -118,6 +121,47 @@ TEST_PACKAGES = {
     }
 }
 
+GITHUB_ORG = "spdx"
+GITHUB_REPO = "SpdxJavaLibrary"
+MISSING_GRADLE_FILE = "test/build.gradle"
+MISSING_GRADLE_ERROR = "the Gradle file could not be parsed"
+MISSING_NPM_FILE = "test/packages.json"
+MISSING_NPM_ERROR = "the NPM file could not be parsed"
+
+BUILD_ERRORS = {
+    "summary": {
+        "processed": 30,
+        "errors": 2,
+        "skipped": 0,
+        "by_ecosystem": {
+            "npm": {
+                "processed": 1,
+                "errors": 1,
+                "skipped": 0
+            },
+            "gradle": {
+                "processed": 1,
+                "errors": 1,
+                "skipped": 0
+            }
+        }
+    },
+    "errors": [
+        {
+            "ecosystem": "gradle",
+            "file": f"{GITHUB_REPO}/{MISSING_GRADLE_FILE}",
+            "task": ":dependencies",
+            "error": MISSING_GRADLE_ERROR
+        },
+        {
+            "ecosystem": "npm",
+            "file": f"{GITHUB_REPO}/{MISSING_NPM_FILE}",
+            "task": ":dependencies",
+            "error": MISSING_NPM_ERROR
+        }
+    ]
+}
+
 
 '''
 Tests Trivy manual agent commands
@@ -153,7 +197,8 @@ class TestSpdxUtil(unittest.TestCase):
         os.makedirs(self.report_path)
         self.report_json_path = os.path.join(self.report_path, "materialx-2024-08-21.json")
         shutil.copy(TEST_MATERIALX_REPORT_JSON, self.report_json_path)
-        
+        self.sp = Subproject()
+        self.sp._github_org = GITHUB_ORG
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -282,7 +327,7 @@ class TestSpdxUtil(unittest.TestCase):
 
     def testCreateXlsx(self):
         spdx_document = spdxutil.parseFile(self.trivy_json_path)
-        workbook = xlsx.makeXlsx(spdx_document)
+        workbook = xlsx.makeXlsx(spdx_document, BUILD_ERRORS, self.sp)
         ws = workbook['Dependencies']
         self.assertEqual(len(TEST_PACKAGES), ws.max_row-1)
         for i in range(2, ws.max_row+1):
@@ -305,10 +350,71 @@ class TestSpdxUtil(unittest.TestCase):
                 self.assertTrue('represents' in licws.cell(i, 3).value)
             else:
                 self.fail('Unexpected license row')
+        missingws = workbook['Missing Dependencies']
+        self.assertTrue(missingws.max_row > 2)
+        for i in range(2, missingws.max_row+1):
+            if 'gradle' in missingws.cell(i, 2).value:
+                self.assertEqual(GITHUB_REPO, missingws.cell(i, 1).value)
+                self.assertEqual(MISSING_GRADLE_FILE, missingws.cell(i, 3).value)
+                self.assertEqual(MISSING_GRADLE_ERROR, missingws.cell(i, 4).value)
+            else:
+                self.assertEqual(GITHUB_REPO, missingws.cell(i, 1).value)
+                self.assertEqual('npm', missingws.cell(i, 2).value)
+                self.assertEqual(MISSING_NPM_FILE, missingws.cell(i, 3).value)
+                self.assertEqual(MISSING_NPM_ERROR, missingws.cell(i, 4).value)
         
+    def testXlsxMissingDepsHyperlinks(self):
+        spdx_document = spdxutil.parseFile(self.trivy_json_path)
+        workbook = xlsx.makeXlsx(spdx_document, BUILD_ERRORS, self.sp)
+        missingws = workbook['Missing Dependencies']
+        self.assertTrue(missingws.max_row > 2)
+        for i in range(2, missingws.max_row+1):
+            repoHl = missingws.cell(i, 1).hyperlink.target
+            self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}", repoHl)
+            if 'gradle' in missingws.cell(i, 2).value:
+                fileHl = missingws.cell(i, 3).hyperlink.target
+                self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}/blob/HEAD/{MISSING_GRADLE_FILE}", fileHl)
+            else:
+                fileHl = missingws.cell(i, 3).hyperlink.target
+                self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}/blob/HEAD/{MISSING_NPM_FILE}", fileHl)
+
+        commitHyperlinkSp = copy.deepcopy(self.sp)
+        commit = "2ea52ca683a8681c950da1f37fd687d29b00c329"
+        commitHyperlinkSp._code_repos = {
+            GITHUB_REPO : commit
+        }
+        workbook = xlsx.makeXlsx(spdx_document, BUILD_ERRORS, commitHyperlinkSp)
+        missingws = workbook['Missing Dependencies']
+        self.assertTrue(missingws.max_row > 2)
+        for i in range(2, missingws.max_row+1):
+            repoHl = missingws.cell(i, 1).hyperlink.target
+            self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}", repoHl)
+            if 'gradle' in missingws.cell(i, 2).value:
+                fileHl = missingws.cell(i, 3).hyperlink.target
+                self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}/blob/{commit}/{MISSING_GRADLE_FILE}", fileHl)
+            else:
+                fileHl = missingws.cell(i, 3).hyperlink.target
+                self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}/blob/{commit}/{MISSING_NPM_FILE}", fileHl)
+
+        branchHyperlinkSp = copy.deepcopy(self.sp)
+        branch = "mybranch"
+        branchHyperlinkSp._github_branch = branch
+        workbook = xlsx.makeXlsx(spdx_document, BUILD_ERRORS, branchHyperlinkSp)
+        missingws = workbook['Missing Dependencies']
+        self.assertTrue(missingws.max_row > 2)
+        for i in range(2, missingws.max_row+1):
+            repoHl = missingws.cell(i, 1).hyperlink
+            self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}", repoHl.target)
+            if 'gradle' in missingws.cell(i, 2).value:
+                fileHl = missingws.cell(i, 3).hyperlink
+                self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}/blob/{branch}/{MISSING_GRADLE_FILE}", fileHl.target)
+            else:
+                fileHl = missingws.cell(i, 3).hyperlink
+                self.assertEqual(f"https://github.com/{GITHUB_ORG}/{GITHUB_REPO}/blob/{branch}/{MISSING_NPM_FILE}", fileHl.target)
+
     def testLargeXlsx(self):
         spdx_document = spdxutil.parseFile(self.large_json_path)
-        workbook = xlsx.makeXlsx(spdx_document)
+        workbook = xlsx.makeXlsx(spdx_document, BUILD_ERRORS, self.sp)
         ws = workbook['Dependencies']
         self.assertTrue(ws.max_row > 1000)
         # TEMP
