@@ -8,10 +8,11 @@ import openpyxl
 
 ##### SPDX / SBOM xlsx reporting functions
 
-def makeXlsx(spdxDocument):
+def makeXlsx(spdxDocument, buildErrors, sp):
     wb = openpyxl.Workbook()
     _generateDependenciesSheet(wb, spdxDocument)
     _generateExtractedLicenseSheet(wb, spdxDocument)
+    _generateBuildErrorsSheet(wb, buildErrors, sp)
 
     # and return the workbook
     return wb
@@ -24,6 +25,48 @@ def saveXlsx(wb, path):
         return False
 
 ##### Helper functions for xlsx reporting
+
+def _generateBuildErrorsSheet(wb, buildErrors, sp):
+    ws = wb.create_sheet('Missing Dependencies')
+
+    # adjust column widths
+    ws.column_dimensions['A'].width = 30
+    ws.column_dimensions['B'].width = 20
+    ws.column_dimensions['C'].width = 60
+    ws.column_dimensions['D'].width = 80
+
+    # create font styles
+    fontBold = openpyxl.styles.Font(size=16, bold=True)
+
+    # create headers
+    ws['A1'] = "Repository"
+    ws['A1'].font = fontBold
+    ws['B1'] = "Ecosystem"
+    ws['B1'].font = fontBold
+    ws['C1'] = "Metadata File"
+    ws['C1'].font = fontBold
+    ws['D1'] = "Error Message"
+    ws['D1'].font = fontBold
+
+    for error in buildErrors["errors"]:
+        repository, _, file = error["file"].partition("/")
+        errorMsg = (error["error"][:197] + "...") if len(error["error"]) > 200 else error["error"]
+        ws.append([repository, error["ecosystem"], file, errorMsg])
+        if sp._github_org:
+            # Add hyperlinks
+            repositoryCell = ws.cell(row=ws.max_row, column=1)
+            repositoryCell.hyperlink = f"https://github.com/{sp._github_org}/{repository}"
+            repositoryCell.style = "Hyperlink"
+
+            fileCell = ws.cell(row=ws.max_row, column=3)
+            if repository in sp._code_repos:
+                fileCell.hyperlink = f"https://github.com/{sp._github_org}/{repository}/blob/{sp._code_repos[repository]}/{file}"
+            elif sp._github_branch:
+                fileCell.hyperlink = f"https://github.com/{sp._github_org}/{repository}/blob/{sp._github_branch}/{file}"
+            else:
+                fileCell.hyperlink = f"https://github.com/{sp._github_org}/{repository}/blob/HEAD/{file}"
+            fileCell.style = "Hyperlink"
+
 
 def _generateExtractedLicenseSheet(wb, spdxDocument):
     ws = wb.create_sheet('Extracted Licenses')

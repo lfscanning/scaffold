@@ -49,8 +49,8 @@ def runUnifiedAgent(cfg, prj, sp):
         npmResult = generateNpmLockFiles(analysisdir, cfg, prj, sp)
         print(f"{prj._name}/{sp._name} [{datetime.now()}]: Looking for Gradle projects to lock")
         gradleResult = generateGradleLockFiles(analysisdir, cfg, prj, sp)
-        dependencyReport = makeDependencyReport([npmResult, gradleResult])
-        totals = dependencyReport["summary"]
+        build_errors = makeDependencyReport([npmResult, gradleResult])
+        totals = build_errors["summary"]
         print(f"{prj._name}/{sp._name}: Dependency collection summary: {totals['processed']} processed, "
               f"{totals['errors']} errors, {totals['skipped']} skipped")
         print(f"{prj._name}/{sp._name} [{datetime.now()}]: Running Trivy")
@@ -199,7 +199,7 @@ errors:
                 return False
         else:
             print(f"{prj._name}/{sp._name}: no merged SPDX V3 SBOM file to upload")
-        workbook = spdx.xlsx.makeXlsx(spdxDocument)
+        workbook = spdx.xlsx.makeXlsx(spdxDocument, build_errors, sp)
         workbookSuffix = "dependencies"
         workbookExtension = "xlsx"
         workbookFilePath = os.path.join(tempdir, f"{sp._name}-{sp._code_pulled}-{workbookSuffix}.{workbookExtension}")
@@ -223,12 +223,12 @@ errors:
         if dependenciesHtmlUrl:
             sp._dependencies_html_url = dependenciesHtmlUrl
             print(f"Web version of dependency report available at: {sp._dependencies_html_url}")
-        if dependencyReport["errors"] or dependencyReport["skipped"]:
+        if build_errors["errors"] or build_errors["skipped"]:
             errorsSuffix = "dependency-errors"
             errorsExtension = "json"
             errorsFilePath = os.path.join(reportFolder, f"{sp._name}-{sp._code_pulled}-{errorsSuffix}.{errorsExtension}")
             with open(errorsFilePath, "w", encoding="utf-8") as errors_f:
-                json.dump(dependencyReport, errors_f, indent=2)
+                json.dump(build_errors, errors_f, indent=2)
             errorsUrl = uploadreport.doUploadSingleReportForSubproject(cfg, prj, sp, errorsSuffix, errorsExtension)
             if errorsUrl:
                 print(f"Dependency collection errors available at: {errorsUrl}")
