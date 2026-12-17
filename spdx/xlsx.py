@@ -5,6 +5,7 @@ import os
 from collections import OrderedDict
 import openpyxl
 
+MAX_ERROR_MSG = 800
 
 ##### SPDX / SBOM xlsx reporting functions
 
@@ -32,7 +33,7 @@ def _generateBuildErrorsSheet(wb, buildErrors, sp):
     # adjust column widths
     ws.column_dimensions['A'].width = 30
     ws.column_dimensions['B'].width = 20
-    ws.column_dimensions['C'].width = 100
+    ws.column_dimensions['C'].width = 80
     ws.column_dimensions['D'].width = 160
 
     # create font styles
@@ -50,7 +51,7 @@ def _generateBuildErrorsSheet(wb, buildErrors, sp):
 
     for error in buildErrors["errors"]:
         repository, _, file = error["file"].partition("/")
-        errorMsg = (error["error"][:397] + "...") if len(error["error"]) > 400 else error["error"]
+        errorMsg = (error["error"][:MAX_ERROR_MSG-3] + "...") if len(error["error"]) > MAX_ERROR_MSG else error["error"]
         ws.append([repository, error["ecosystem"], file, errorMsg])
         if sp._github_org:
             # Add hyperlinks

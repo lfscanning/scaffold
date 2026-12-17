@@ -123,7 +123,7 @@ errors:
             print(f"{prj._name}/{sp._name}: unable to parse Parlay augmented SPDX document")
             return False
         print(f"{prj._name}/{sp._name} [{datetime.now()}]: Augmenting SPDX document")
-        spdx.spdxutil.augmentTrivyDocument(spdxDocument, cfg, prj, sp)
+        spdx.spdxutil.augmentTrivyDocument(spdxDocument, cfg, prj, sp, build_errors)
         uploadSpdxFileName = f"{sp._name}-{sp._code_pulled}-{uploadspdx.UPLOAD_SPDX_SUFFIX}.{uploadspdx.JSON_EXTENSION}"
         uploadSpdxFile = os.path.join(tempdir, uploadSpdxFileName)
         spdx.spdxutil.writeFile(spdxDocument, uploadSpdxFile)

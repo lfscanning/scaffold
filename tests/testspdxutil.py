@@ -162,6 +162,57 @@ BUILD_ERRORS = {
     ]
 }
 
+NO_ERRORS = {
+    "summary": {
+        "processed": 30,
+        "errors": 0,
+        "skipped": 0,
+        "by_ecosystem": {
+            "npm": {
+                "processed": 0,
+                "errors": 0,
+                "skipped": 0
+            },
+            "gradle": {
+                "processed": 30,
+                "errors": 0,
+                "skipped": 0
+            }
+        }
+    },
+    "errors": []
+}
+
+MATERIALX_REPO = "MaterialX"
+MATERIALX_MISSING_PATH = "javascript/MaterialXView/missing/package.json"
+MATERIALX_BUILD_ERRORS = {
+    "summary": {
+        "processed": 30,
+        "errors": 1,
+        "skipped": 0,
+        "by_ecosystem": {
+            "npm": {
+                "processed": 30,
+                "errors": 1,
+                "skipped": 0
+            },
+            "gradle": {
+                "processed": 0,
+                "errors": 0,
+                "skipped": 0
+            }
+        }
+    },
+    "errors": [
+        {
+            "ecosystem": "npm",
+            "file": f"{MATERIALX_REPO}/{MATERIALX_MISSING_PATH}",
+            "task": ":dependencies",
+            "error": MISSING_NPM_ERROR
+        }
+    ]
+}
+
 
 '''
 Tests Trivy manual agent commands
@@ -454,7 +505,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg = loadConfig(self.materialx_config_path, self.scaffold_home_dir, SECRET_FILE_NAME)
         prj = cfg._projects['aswf']
         sp = prj._subprojects['spdx-tools-java']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
         errors = validate_full_spdx_document(spdx_document)
         self.assertFalse(errors)
         
@@ -464,7 +515,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg = loadConfig(self.materialx_config_path, self.scaffold_home_dir, SECRET_FILE_NAME)
         prj = cfg._projects['cncf-3']
         sp = prj._subprojects['keycloak']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
         # takes too long - errors = validate_full_spdx_document(spdx_document)
         # self.assertFalse(errors)
             
@@ -475,7 +526,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg._storepath = str(self.scaffold_home_dir)
         prj = cfg._projects['aswf']
         sp = prj._subprojects['materialx']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
         pkgids = []
         for pkg in spdx_document.packages:
             self.assertFalse(pkg.spdx_id in pkgids)
@@ -488,7 +539,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg._storepath = str(self.scaffold_home_dir)
         prj = cfg._projects['aswf']
         sp = prj._subprojects['materialx']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
         fixed_pkg = None
         for pkg in spdx_document.packages:
             if pkg.spdx_id == 'SPDXRef-Application-95ffd6aeac0971a4':
@@ -497,7 +548,23 @@ class TestSpdxUtil(unittest.TestCase):
         self.assertTrue(fixed_pkg)
         self.assertEqual(sp._code_repos["MaterialX"], fixed_pkg.version)
         self.assertEqual('Linux Foundation Project ' + prj._name, fixed_pkg.supplier.name)
-    
+
+    def testErrorProcessing(self):
+        self.maxDiff = None
+        spdx_document = spdxutil.parseFile(self.materialx_trivy_path)
+        cfg = loadConfig(self.materialx_config_path, self.scaffold_home_dir, SECRET_FILE_NAME)
+        cfg._storepath = str(self.scaffold_home_dir)
+        prj = cfg._projects['aswf']
+        sp = prj._subprojects['materialx']
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, MATERIALX_BUILD_ERRORS))
+        noAssertionRelated = []
+        for relationship in spdx_document.relationships:
+            if relationship.related_spdx_element_id == "NOASSERTION":
+                noAssertionRelated.append(relationship)
+        self.assertEqual(1, len(noAssertionRelated))
+        self.assertEqual(RelationshipType.DEPENDS_ON, noAssertionRelated[0].relationship_type)
+        self.assertEqual('SPDXRef-aswf-materialx-MaterialX', noAssertionRelated[0].spdx_element_id)
+
     def testOnapRegression(self):
         self.maxDiff = None
         spdx_document = spdxutil.parseFile(self.onap_aai_cdsbom_path)
@@ -505,7 +572,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg._storepath = str(self.scaffold_home_dir)
         prj = cfg._projects['onap']
         sp = prj._subprojects['aai']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
 
     def testFixTrivyDocument(self):
         self.maxDiff = None
@@ -514,7 +581,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg._storepath = str(self.scaffold_home_dir)
         prj = cfg._projects['aswf']
         sp = prj._subprojects['materialx']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
         for relationship in spdx_document.relationships:
             if relationship.relationship_type == RelationshipType.DESCRIBES and relationship.spdx_element_id == 'SPDXRef-DOCUMENT' and \
                     spdx_element_utils.get_element_type_from_spdx_id(relationship.related_spdx_element_id, spdx_document) == Package:
@@ -577,7 +644,7 @@ class TestSpdxUtil(unittest.TestCase):
         cfg._storepath = str(self.scaffold_home_dir)
         prj = cfg._projects['omp']
         sp = prj._subprojects['tessia-project']
-        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp))
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
 
     def testFixSpdxV3File(self):
         testFilePath = os.path.join(self.temp_dir.name, TEST_SPDXV3_FILE_NAME)

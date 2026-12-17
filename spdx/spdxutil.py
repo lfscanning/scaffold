@@ -202,7 +202,7 @@ def writeFile(spdx_document, file):
     write_file(spdx_document, file, validate=False)
     print("SPDX successfully written")
     
-def augmentTrivyDocument(spdx_document, cfg, prj, sp):
+def augmentTrivyDocument(spdx_document, cfg, prj, sp, build_errors):
     remove_dup_packages(spdx_document)
     licensing = getLicensing()
     # find the root of the document
@@ -288,7 +288,7 @@ def augmentTrivyDocument(spdx_document, cfg, prj, sp):
             # https://github.com/lfscanning/scaffold/archive/7ef25b63f44cb3a68cd60a3c26532e13853917a2.zip
             download_location = 'https://github.com/' + prj._github_shared_org + '/' + repo + '/archive/' + sp._code_repos[repo] + '.zip'
             external_references = [purl]
-        # else if gerrit:
+        # elif gerrit:
             # https://gerrit.onap.org/r/aai/aai-common
             # git clone "https://gerrit.onap.org/r/aai"
         else:
@@ -357,6 +357,15 @@ def augmentTrivyDocument(spdx_document, cfg, prj, sp):
             spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing)
         fix_download_location(spdx_element)
         fix_attribution_text(spdx_element, spdx_document.annotations, spdx_document.creation_info.created)
+    # add any "known unknown" dependencies based on the build errors
+    for error in build_errors["errors"]:
+        error_repo_name, _, error_file = error["file"].partition("/")
+        if error_repo_name in repo_packages.keys():
+            rel = Relationship(spdx_element_id=repo_packages[error_repo_name].spdx_id,
+                               relationship_type=RelationshipType.DEPENDS_ON,
+                               related_spdx_element_id="NOASSERTION",
+                               comment=f"The metadata file {error_file} could not be processed - any dependencies are missing from this package")
+            spdx_document.relationships.append(rel)
     print("Trivy document augmented")
     return True
     
