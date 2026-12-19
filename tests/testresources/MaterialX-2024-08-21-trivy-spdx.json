@@ -31,7 +31,7 @@
       "downloadLocation": "NONE",
       "filesAnalyzed": false,
       "sourceInfo": "package found in: MaterialX/javascript/MaterialXView/package-lock.json",
-      "licenseConcluded": "NONE",
+      "licenseConcluded": "LicenseRef-scancode-nvidia-gov",
       "licenseDeclared": "NONE",
       "externalRefs": [
         {

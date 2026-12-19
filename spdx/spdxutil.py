@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 import copy
 import pdb
+import urllib.error
+import urllib.request
 import uuid
 
 # Utility class to support merging / fixing up SPDX documents
 
 from license_expression import get_spdx_licensing, LicenseSymbol
+from pathlib import Path
 from spdx_python_model.bindings.v3_0_1 import JSONLDDeserializer, SHACLObjectSet, JSONLDSerializer
 from spdx_tools.spdx.model.package import Package
 from spdx_tools.spdx.model.package import ExternalPackageRef
@@ -205,6 +208,8 @@ def writeFile(spdx_document, file):
 def augmentTrivyDocument(spdx_document, cfg, prj, sp, build_errors):
     remove_dup_packages(spdx_document)
     licensing = getLicensing()
+    license_text_cache = Path(cfg._zippath) / "license_text_cache"
+    license_text_cache.mkdir(parents=True, exist_ok=True)
     # find the root of the document
     describes = None
     for relationship in spdx_document.relationships:
@@ -240,7 +245,7 @@ def augmentTrivyDocument(spdx_document, cfg, prj, sp, build_errors):
             if len(category._license_configs) > 0:
                 subproject_licenses.append(category._license_configs[0]._name)
     try:
-        subprojectDeclaredLicense = licenseStringsToExpression(subproject_licenses, spdx_document.extracted_licensing_info, licensing)
+        subprojectDeclaredLicense = licenseStringsToExpression(subproject_licenses, spdx_document.extracted_licensing_info, licensing, license_text_cache)
     except:
         print(f'Error converting license IDs to expressions for {subproject_licenses}.  Fix the config file to contain accurate SPDX license IDs')
         return False
@@ -261,7 +266,7 @@ def augmentTrivyDocument(spdx_document, cfg, prj, sp, build_errors):
         for lic in subproject_licenses:
             if not lic in subprojectConcludedLicenses:
                 subprojectConcludedLicenses.append(lic)
-        subprojectConcludedLicense = licenseStringsToExpression(subprojectConcludedLicenses, spdx_document.extracted_licensing_info, licensing)
+        subprojectConcludedLicense = licenseStringsToExpression(subprojectConcludedLicenses, spdx_document.extracted_licensing_info, licensing, license_text_cache)
     else:
         print(f"{prj._name}/{sp._name}: No SLM JSON file found - using project declared license as concluded license")
         subprojectConcludedLicense = subprojectDeclaredLicense
@@ -331,30 +336,30 @@ def augmentTrivyDocument(spdx_document, cfg, prj, sp, build_errors):
     spdx_document.creation_info.creators.append(Actor(actor_type = ActorType.TOOL, name = 'Scaffold'))
     spdx_document.creation_info.creators.append(Actor(actor_type = ActorType.TOOL, name = 'Parlay'))
     for spdx_element in spdx_document.packages:
-        spdx_element.license_concluded = fix_license(spdx_element.license_concluded, spdx_document.extracted_licensing_info, licensing)
+        spdx_element.license_concluded = fix_license(spdx_element.license_concluded, spdx_document.extracted_licensing_info, licensing, license_text_cache)
         if spdx_element.license_declared == SpdxNone() or spdx_element.license_declared == SpdxNoAssertion():
             spdx_element.license_declared = spdx_element.license_concluded
         else:
-            spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing)
+            spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing, license_text_cache)
         fix_download_location(spdx_element)
         fix_attribution_text(spdx_element, spdx_document.annotations, spdx_document.creation_info.created)
     # Change the NONES to NOASSERTION for licenses and download locations
     # Change any license IDs in expressions to LicenseRef's
     # Change attribution text to annotations
     for spdx_element in spdx_document.files:
-        spdx_element.license_concluded = fix_license(spdx_element.license_concluded, spdx_document.extracted_licensing_info, licensing)
+        spdx_element.license_concluded = fix_license(spdx_element.license_concluded, spdx_document.extracted_licensing_info, licensing, license_text_cache)
         if not hasattr(spdx_element, 'license_declared') or spdx_element.license_declared == SpdxNone() or spdx_element.license_declared == SpdxNoAssertion():
             spdx_element.license_declared = spdx_element.license_concluded
         else:
-            spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing)
+            spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing, license_text_cache)
         fix_download_location(spdx_element)
         fix_attribution_text(spdx_element, spdx_document.annotations, spdx_document.creation_info.created)
     for spdx_element in spdx_document.snippets:
-        spdx_element.license_concluded = fix_license(spdx_element.license_concluded, spdx_document.extracted_licensing_info, licensing)
+        spdx_element.license_concluded = fix_license(spdx_element.license_concluded, spdx_document.extracted_licensing_info, licensing, license_text_cache)
         if not hasattr(spdx_element, 'license_declared') or spdx_element.license_declared == SpdxNone() or spdx_element.license_declared == SpdxNoAssertion():
             spdx_element.license_declared = spdx_element.license_concluded
         else:
-            spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing)
+            spdx_element.license_declared = fix_license(spdx_element.license_declared, spdx_document.extracted_licensing_info, licensing, license_text_cache)
         fix_download_location(spdx_element)
         fix_attribution_text(spdx_element, spdx_document.annotations, spdx_document.creation_info.created)
     # add any "known unknown" dependencies based on the build errors
@@ -384,7 +389,7 @@ def remove_dup_packages(spdx_document):
         print(f'Removing {num_dups} duplicate packages')
         spdx_document.packages = new_pkgs
 
-def fix_license(lic, extracted_licensing_info, licensing):
+def fix_license(lic, extracted_licensing_info, licensing, license_text_cache):
     if lic == SpdxNone():
         return SpdxNoAssertion()
     elif lic == SpdxNoAssertion():
@@ -415,18 +420,27 @@ def fix_license(lic, extracted_licensing_info, licensing):
                 extracted_id = unknown_key
             else:
                 extracted_id = 'LicenseRef-' + re.sub(r'[^0-9a-zA-Z\.\-]+', '-', unknown_key)
-            extracted_id_found = False
-            for existing in extracted_licensing_info:
-                if existing.license_id.lower() == extracted_id.lower():
-                    extracted_id_found = True
-                    extracted_id = existing.license_id # preserve the original case
-                    break
-            if not extracted_id_found:
+            found_id = in_extracted_licenses(extracted_id, extracted_licensing_info)
+            if found_id:
+                extracted_id = found_id # preserve the original case
+            else:
                 extracted_licensing_info.append(ExtractedLicensingInfo(license_id = extracted_id, extracted_text = unknown_key, \
                                     comment = 'This license text represents a string found in licensing metadata - the actual text is not known'))
             unparsed_lic = re.sub(r'(?<!LicenseRef-)' + re.escape(unknown_key), extracted_id, unparsed_lic)
+        scancode_licenses = withs = re.findall(r"(?<![A-Za-z0-9.-])LicenseRef-scancode-[A-Za-z0-9.-]+", unparsed_lic)
+        for scl in scancode_licenses:
+            if not in_extracted_licenses(scl, extracted_licensing_info):
+                extracted_licensing_info.append(ExtractedLicensingInfo(license_id = scl, extracted_text = getScancodeLicenseText(scl, license_text_cache)))
         return licensing.parse(unparsed_lic)
-        
+
+def in_extracted_licenses(license_id, extracted_licensing_info):
+    # returns the extracted license ID with the proper case if the license_id is found in extracted_licensing_info
+    # returns None if not found
+    for existing in extracted_licensing_info:
+        if existing.license_id.lower() == license_id.lower():
+            return existing.license_id # preserve the original case
+    return None  # not found
+
 def fix_download_location(spdx_element):
     if not hasattr(spdx_element, 'download_location') or spdx_element.download_location == SpdxNone():
         spdx_element.download_location = SpdxNoAssertion()
@@ -452,22 +466,22 @@ def findRepoName(element, repos):
             return repo
     return None
 
-def licenseStringsToExpression(license_strings, extracted_licensing_info, licensing):
+def licenseStringsToExpression(license_strings, extracted_licensing_info, licensing, license_text_cache):
     if license_strings:
-        licstr = _licenseStringToExpression(license_strings[0], extracted_licensing_info, licensing)
+        licstr = _licenseStringToExpression(license_strings[0], extracted_licensing_info, licensing, license_text_cache)
         for i in range(1, len(license_strings)-1):
-            licstr = licstr + " AND " + _licenseStringToExpression(license_strings[i], extracted_licensing_info, licensing)
+            licstr = licstr + " AND " + _licenseStringToExpression(license_strings[i], extracted_licensing_info, licensing, license_text_cache)
         return licensing.parse(licstr)
     else:
         return SpdxNoAssertion()
         
-def _licenseStringToExpression(license_string, extracted_licensing_info, licensing):
+def _licenseStringToExpression(license_string, extracted_licensing_info, licensing, license_text_cache):
     try:
         lic = licensing.parse(license_string)
         if ' ' in license_string:
-            return '(' + str(fix_license(lic, extracted_licensing_info, licensing)) + ')'
+            return '(' + str(fix_license(lic, extracted_licensing_info, licensing, license_text_cache)) + ')'
         else:
-            return str(fix_license(lic, extracted_licensing_info, licensing))
+            return str(fix_license(lic, extracted_licensing_info, licensing, license_text_cache))
     except:
         extracted_id = re.sub(r'[^0-9a-zA-Z\.\-]+', '-', license_string)
         if not extracted_id.startswith("LicenseRef-"):
@@ -639,3 +653,28 @@ def _fixLicenseRefs(line):
             line = re.sub(re.escape(ref), fixedRef, line)
     return line
 
+def getScancodeLicenseText(licenseKey: str, cacheDir: Path) -> str:
+    """Return cached license text, fetching from LicenseDB if missing."""
+    cleanKey = licenseKey.removeprefix("LicenseRef-scancode-").strip()
+    cacheFile = cacheDir / f"{cleanKey}.LICENSE"
+    if cacheFile.exists():
+        return cacheFile.read_text(encoding="utf-8")
+
+    url = f"https://scancode-licensedb.aboutcode.org/{cleanKey}.LICENSE"
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Python-LicenseDB-Client"}
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            text = response.read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return f"License text for {licenseKey} not found at https://aboutcode.org/"
+    except Exception as e:
+        return f"WARNING: Unable to retrieve license text for '{licenseKey}': {e}"
+    # Write atomically via a temporary file to prevent partial reads
+    tmpFile = cacheFile.with_suffix(".tmp")
+    tmpFile.write_text(text, encoding="utf-8")
+    tmpFile.replace(cacheFile)
+    return text

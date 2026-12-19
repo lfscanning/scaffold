@@ -6,6 +6,7 @@ import os
 import tempfile
 import shutil
 import copy
+from pathlib import Path
 
 from spdx_python_model.bindings.v3_0_1 import SHACLObjectSet, JSONLDDeserializer
 
@@ -250,6 +251,8 @@ class TestSpdxUtil(unittest.TestCase):
         shutil.copy(TEST_MATERIALX_REPORT_JSON, self.report_json_path)
         self.sp = Subproject()
         self.sp._github_org = GITHUB_ORG
+        self.license_text_cache = Path(os.path.join(self.temp_dir.name, "license_text_cache"))
+        self.license_text_cache.mkdir(parents=True, exist_ok=True)
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -259,7 +262,7 @@ class TestSpdxUtil(unittest.TestCase):
         licensing = spdxutil.getLicensing()
         licensing.known_symbols['NOASSERTION'] = LicenseSymbol('NOASSERTION')
         extracted_licensing_info = []
-        result = spdxutil.fix_license(declared, extracted_licensing_info, licensing)
+        result = spdxutil.fix_license(declared, extracted_licensing_info, licensing, self.license_text_cache)
         self.assertEqual(declared, str(result))
 
     def testFixLicenseExpressions(self):
@@ -473,19 +476,34 @@ class TestSpdxUtil(unittest.TestCase):
         # xlsx.saveXlsx(workbook, xlsxpath)
         # pdb.set_trace()
         
+    def testGetScancodeLicenseText(self):
+        for f in self.license_text_cache.iterdir():
+            if f.is_file():
+                f.unlink()
+        # test uncached
+        licenseKey = 'LicenseRef-scancode-nvidia-gov'
+        result = spdxutil.getScancodeLicenseText(licenseKey, self.license_text_cache)
+        self.assertIn('NVIDIA Corporation', result)
+        # test cached
+        result = spdxutil.getScancodeLicenseText(licenseKey, self.license_text_cache)
+        self.assertIn('NVIDIA Corporation', result)
+        # test missing
+        result = spdxutil.getScancodeLicenseText('LicenseRef-scancode-not-in-DB', self.license_text_cache)
+        self.assertIn('not found', result)
+
     def testFixLicenses(self):
         licensing = spdxutil.getLicensing()
         extracted_licensing_info = []
-        result = spdxutil.fix_license('CC-BY-3.0+', extracted_licensing_info, licensing)
+        result = spdxutil.fix_license('CC-BY-3.0+', extracted_licensing_info, licensing, self.license_text_cache)
         self.assertEqual('LicenseRef-CC-BY-3.0-', str(result))
         self.assertEqual(1, len(extracted_licensing_info))
         license_declared = licensing.parse('GPL-2.0-or-later AND some-random-declared-id')
         license_concluded = licensing.parse('some-random-concluded-id AND some-random-declared-id')
-        result_declared = spdxutil.fix_license(license_declared, extracted_licensing_info, licensing)
+        result_declared = spdxutil.fix_license(license_declared, extracted_licensing_info, licensing, self.license_text_cache)
         self.assertTrue('AND' in str(result_declared))
         self.assertTrue('GPL-2.0-or-later' in str(result_declared))
         self.assertTrue('LicenseRef-' in str(result_declared))
-        result_concluded = spdxutil.fix_license(license_concluded, extracted_licensing_info, licensing)
+        result_concluded = spdxutil.fix_license(license_concluded, extracted_licensing_info, licensing, self.license_text_cache)
         self.assertTrue('LicenseRef-' in str(result_concluded))
         self.assertEqual(3, len(extracted_licensing_info))
         found_declared = False
@@ -498,7 +516,20 @@ class TestSpdxUtil(unittest.TestCase):
                 found_declared = True
         self.assertTrue(found_concluded)
         self.assertTrue(found_declared)
-    
+        extracted_licensing_info = []
+        result = spdxutil.fix_license('LicenseRef-scancode-nvidia-gov AND LicenseRef-scancode-secret-labs-2011', extracted_licensing_info, licensing, self.license_text_cache)
+        self.assertIn('LicenseRef-scancode-nvidia-gov', str(result))
+        self.assertIn('LicenseRef-scancode-secret-labs-2011', str(result))
+        self.assertEqual(2, len(extracted_licensing_info))
+        if extracted_licensing_info[0].license_id == 'LicenseRef-scancode-nvidia-gov':
+            self.assertIn('NVIDIA Corporation', extracted_licensing_info[0].extracted_text)
+            self.assertEqual('LicenseRef-scancode-secret-labs-2011', extracted_licensing_info[1].license_id)
+        elif extracted_licensing_info[0].license_id == 'LicenseRef-scancode-secret-labs-2011':
+            self.assertEqual('LicenseRef-scancode-nvidia-gov', extracted_licensing_info[1].license_id)
+            self.assertIn('NVIDIA Corporation', extracted_licensing_info[1].extracted_text)
+        else:
+            self.fail(f'Unexpected license ID {extracted_licensing_info[0].license_id}')
+
     def testRegressionToolsJava(self):
         self.maxDiff = None
         spdx_document = spdxutil.parseFile(self.spdx_tools_java_path)
@@ -531,6 +562,23 @@ class TestSpdxUtil(unittest.TestCase):
         for pkg in spdx_document.packages:
             self.assertFalse(pkg.spdx_id in pkgids)
             pkgids.append(pkg.spdx_id)
+
+    def testAugmentScancodeLicenseId(self):
+        self.maxDiff = None
+        spdx_document = spdxutil.parseFile(self.materialx_trivy_path)
+        cfg = loadConfig(self.materialx_config_path, self.scaffold_home_dir, SECRET_FILE_NAME)
+        cfg._storepath = str(self.scaffold_home_dir)
+        prj = cfg._projects['aswf']
+        sp = prj._subprojects['materialx']
+        self.assertTrue(spdxutil.augmentTrivyDocument(spdx_document, cfg, prj, sp, NO_ERRORS))
+        found = False
+        for lic in spdx_document.extracted_licensing_info:
+            if lic.license_id == 'LicenseRef-scancode-nvidia-gov':
+                found = True
+                self.assertIn('NVIDIA Corporation', lic.extracted_text)
+                break
+        self.assertTrue(found)
+
 
     def testAddVersionSupplier(self):
         self.maxDiff = None
