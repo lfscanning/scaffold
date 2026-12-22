@@ -668,6 +668,8 @@ def getScancodeLicenseText(licenseKey: str, cacheDir: Path) -> str:
     try:
         with urllib.request.urlopen(req, timeout=10) as response:
             text = response.read().decode("utf-8")
+            if not text:
+                text = f"The scancode license {cleanKey} does not have any associated text"
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return f"License text for {licenseKey} not found at https://aboutcode.org/"
